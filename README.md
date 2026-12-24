@@ -1,5 +1,6 @@
 # Cognix AI (Smart AI Assistant)
 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Streamlit%20Cloud-FF4B4B?logo=streamlit&logoColor=white)](https://smart-ai-assistant-3kzszcemgpdudjmanumocn.streamlit.app/)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.40+-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
 [![Google Gemini](https://img.shields.io/badge/Google%20Gemini-google--genai-4285F4?logo=google&logoColor=white)](https://ai.google.dev/)
@@ -7,6 +8,7 @@
 [![Tests](https://img.shields.io/badge/pytest-22%20tests-34D399?logo=pytest&logoColor=white)](tests/)
 
 > **Think Smarter. Learn Deeper. Code Better.**  
+> **Live App:** [smart-ai-assistant-3kzszcemgpdudjmanumocn.streamlit.app](https://smart-ai-assistant-3kzszcemgpdudjmanumocn.streamlit.app/)  
 > A personal AI learning, coding, and productivity workspace built with **Python**, **Streamlit**, **Plotly**, **Google Gemini / OpenAI**, **PDF RAG (`pypdf`)**, and a **hardened Java sandbox**.
 
 ---
@@ -124,7 +126,7 @@ Smart-AI-Assistant/
 ## Local Setup & Testing
 
 ```bash
-git clone https://github.com/<your-username>/Smart-AI-Assistant.git
+git clone https://github.com/Vedantpujari/Smart-AI-Assistant.git
 cd Smart-AI-Assistant
 python -m venv .venv
 ```
