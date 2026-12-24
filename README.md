@@ -1,145 +1,173 @@
-# Smart AI Assistant
+# Cognix AI (Smart AI Assistant)
 
-A personal AI workspace built with **Python**, **Streamlit**, **Plotly**, and a provider-agnostic **Google Gemini / OpenAI** service layer. Created for **Day 2 of the 10-Day Portfolio Development Challenge**.
+[![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Streamlit](https://img.shields.io/badge/Streamlit-1.40+-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
+[![Google Gemini](https://img.shields.io/badge/Google%20Gemini-google--genai-4285F4?logo=google&logoColor=white)](https://ai.google.dev/)
+[![OpenAI](https://img.shields.io/badge/OpenAI-Optional%20Adapter-412991?logo=openai&logoColor=white)](https://platform.openai.com/)
+[![Tests](https://img.shields.io/badge/pytest-22%20tests-34D399?logo=pytest&logoColor=white)](tests/)
+
+> **Think Smarter. Learn Deeper. Code Better.**  
+> A personal AI learning, coding, and productivity workspace built with **Python**, **Streamlit**, **Plotly**, **Google Gemini / OpenAI**, **PDF RAG (`pypdf`)**, and a **hardened Java sandbox**.
 
 ---
 
-## 1. Project Overview
+## Recruiter Quick-Start (60-Second Tour)
 
-**Smart AI Assistant** combines an AI chat assistant, productivity task manager, structured text summarizer, real-data analytics dashboard, and configuration workspace in one cohesive dark-mode SaaS web application.
+No API key is required to explore the live app — **Demo Mode** runs transparently out of the box and never pretends to be live AI.
 
-## 2. Problem Statement
+1. Open **Project Guide** in the left sidebar for an executive summary, layered architecture breakdown, and **3 live interactive backend demos** (Java Security Guard, TF-IDF RAG Retrieval, Secret Masking).
+2. Try **Chat Home** with slash commands (`/java`, `/tutor`, `/exam`, `/interview`, `/practice`, `/debug`, `/plan`).
+3. Visit **Learning Studio** to run/analyze Java code, index PDFs/notes into RAG, generate quizzes, and inspect AI Memory.
+4. Manage work on **Task Manager** (Kanban Board, List, and Due views) and inspect real-data charts in **Analytics**.
+5. Run **Text Summarizer** (`Load sample` → `Generate summary` → `Save as task`) to see cross-module integration.
 
-Personal productivity workflows are often scattered across disconnected chat tabs, to-do lists, and note summarizers—most without persistent local history or clean architecture. Smart AI Assistant unifies those workflows behind a modular Python codebase with swappable AI providers and local JSON persistence.
+---
 
-## 3. Features
+## Features
 
-- **AI Chat Home (`#D6AD55` Gold):** Persistent multi-turn conversations, 4 assistant modes (*General*, *Coding*, *Learning*, *Productivity*), 4 quick prompt cards, Markdown & code block rendering, timestamps, safe context-window trimming, and honest Demo Mode when no API key is configured.
-- **Task Manager (`#4D91FF` Blue):** Full CRUD (add, inline edit, delete, completion toggle), priorities (*High*, *Medium*, *Low*), statuses (*Pending*, *In Progress*, *Completed*), due dates, search, filtering, sorting, KPI summary cards, and JSON persistence.
-- **Text Summarizer (`#36BFA1` Teal):** 4 formats (*Short Summary*, *Detailed Summary*, *Bullet Point Summary*, *Key Takeaways*), character/word/reading-time indicator, extracted important points and topic chips, clipboard copy button, input validation, and Demo Mode extractive preview.
-- **Analytics (`#E58A55` Orange):** Real metrics computed strictly from persisted JSON records (zero fake data), Plotly dark-mode charts for task completion, priority distribution, and activity over time, plus a live recent activity feed.
-- **Settings (`#A78BFA` Violet):** Provider/model selector (Google Gemini or OpenAI), live connection test, `.env` setup instructions, default assistant preferences, temperature slider, confirmation-gated data clearing, and app details. API keys are never displayed, logged, or saved to JSON.
+| Module | What It Does |
+| --- | --- |
+| **Chat Home** | Multi-turn streaming chat, **7 adaptive modes** (*Tutor, Developer, Exam, Interview, Practice, Research, Project*), **9 slash commands**, PDF/code attachments, controlled Gemini tool-calling loop with trace chips, safe context-window trimming, Markdown export. |
+| **Learning Studio** | **Java Runner & Debugger** (`javac`/`java` subprocess sandbox with security guard & static analyzer), **PDF & Notes RAG** (`pypdf` chunking + TF-IDF cosine citations), **Quiz Engine** (MCQ / Output / Viva), **Study Planner** (syncs to Task Board), and **AI Memory** (weak topics & mastery tracking). |
+| **Task Manager** | Kanban Board, List, and Due Tasks views; full CRUD with inline editing, priority/status filtering, overdue counts, sorting, JSON export, and atomic JSON persistence. |
+| **Text Summarizer** | 4 structured output formats (*Short, Detailed, Bullets, Key Takeaways*), word/reading-time indicator, clipboard copy button, `.md` export, **Save as Task** action, and honest extractive Demo Mode. |
+| **Analytics** | Real metrics computed strictly from persisted JSON records (**zero fake data**) — Plotly donut, priority bar, and activity timeline (including Learning Studio events), plus JSON snapshot export. |
+| **Settings** | Switch between Google Gemini and OpenAI, live connectivity test, `.env` + Streamlit Cloud `st.secrets` support, default preferences, temperature control, and confirmation-gated data clearing. |
+| **Project Guide** | Recruiter-facing showcase with architecture layers, engineering trade-offs, safe file list inspector, and 3 interactive offline backend demos. |
 
-## 4. Technology Stack
+---
+
+## Architecture Overview
+
+```mermaid
+flowchart TD
+    UI["app.py (Lazy Router + Branded Shell + CSS Tokens)"]
+    UI --> M1["modules/chat.py"]
+    UI --> M2["modules/learning_studio.py"]
+    UI --> M3["modules/task_manager.py"]
+    UI --> M4["modules/summarizer.py"]
+    UI --> M5["modules/analytics.py"]
+    UI --> M6["modules/settings.py"]
+    UI --> M7["modules/showcase.py (Recruiter Tour)"]
+
+    M1 & M2 & M4 & M6 --> LLM["services/llm_service.py (BaseLLMProvider ABC)"]
+    LLM --> GEM["GeminiProvider (Streaming + Function Calling)"]
+    LLM --> OAI["OpenAIProvider"]
+    LLM --> DEMO["Honest Demo Mode Fallback"]
+
+    GEM --> TOOLS["services/agent_tools.py (8 Typed Tools + Java Sandbox)"]
+    M2 & TOOLS --> RAG["utils/rag_engine.py (PDF/Code TF-IDF RAG)"]
+    M1 & M2 & M3 & M5 & M6 --> STORE["utils/storage.py (Atomic JSONStorage / StorageBackend ABC)"]
+```
+
+---
+
+## Engineering Highlights
+
+- **Provider-Agnostic AI Layer:** `BaseLLMProvider` ABC cleanly separates Gemini and OpenAI adapters; HTTP clients are cached per key to preserve keep-alive connections and reduce latency.
+- **Controlled Function Calling:** 8 strictly typed backend tools (`getStudentProgress`, `getWeakTopics`, `searchLearningMaterials`, `saveLearningProgress`, `createStudyPlan`, `runJavaCode`, `analyzeCode`, `getProjectFiles`) with a max-round guard and visible execution trace chips.
+- **Defense-in-Depth Java Sandbox:** Runs in an isolated temp directory with separate compile/run timeouts, comment stripping before class detection, Unicode-escape blocking, whitespace-tolerant dangerous API blocking (`Runtime`, `ProcessBuilder`, `java.io.*`, `new File/Socket/URL`, `System.getenv/getProperty`, reflection), and a secret-stripped subprocess environment.
+- **Atomic Persistence & Recovery:** `JSONStorage` implements `StorageBackend` using `tempfile.mkstemp` + `os.replace`, mtime-keyed in-memory caching, and automatic `.bak` backup recovery on corrupt JSON.
+- **Secret Hygiene:** Keys are read strictly from environment variables or `st.secrets` (never rendered in UI or saved to JSON). Provider errors pass through `mask_secrets()` to redact `AIza...`, `sk-...`, and `Bearer` tokens.
+- **Security & Limitations (Honest Scope):** Static blocklists harden the Java runner for learning demos, but production multi-tenant execution should use container isolation (e.g., Docker/Firecracker with seccomp and disabled networking). On Streamlit Community Cloud, local `data/*.json` storage is ephemeral across restarts — swap `StorageBackend` for PostgreSQL/Supabase for durable multi-user hosting.
+
+---
+
+## Tech Stack
 
 | Layer | Technology |
 | --- | --- |
-| Frontend | Streamlit, Custom CSS Design System, Plotly |
-| Backend | Python 3.11+ (modular service architecture) |
-| AI Integration | Google Gemini (`google-genai`), OpenAI (`openai`) |
-| Persistence | Atomic local JSON storage (swappable `StorageBackend` ABC) |
-| Configuration & Testing | `python-dotenv`, `pytest` |
+| Frontend & Charts | Streamlit, Custom Obsidian CSS Design System, Plotly |
+| Backend & AI | Python 3.11+, Google Gemini (`google-genai`), OpenAI (`openai`) |
+| RAG & Sandbox | `pypdf`, TF-IDF Cosine Retrieval, OpenJDK (`javac`/`java`) |
+| Persistence | Atomic JSON storage behind `StorageBackend` ABC |
+| Config & Testing | `python-dotenv`, `st.secrets`, `pytest` |
 
-## 5. Architecture Overview
+---
 
-- **`app.py`**: Thin layout shell (sidebar navigation, dynamic per-module accent tokens, shared header, page dispatch).
-- **`config.py`**: Design tokens, environment loading, provider definitions, and safe key lookups.
-- **`modules/`**: Feature views paired with testable domain logic (`ConversationMemory`, `TaskRepository`, `compute_analytics`).
-- **`services/`**: Provider-agnostic `LLMService` with `BaseLLMProvider` adapters for Gemini and OpenAI plus mode/summary prompt builders.
-- **`utils/`**: Atomic `JSONStorage` backend, input validators, secret-masking helper, formatting utilities, and inline SVG icon library.
-
-## 6. Folder Structure
+## Project Structure
 
 ```text
 Smart-AI-Assistant/
-├── app.py
-├── config.py
+├── app.py                     # Thin layout shell, lazy router, branded sidebar
+├── config.py                  # Design tokens, modes, .env + st.secrets loader
+├── packages.txt               # System JDK package for Streamlit Community Cloud
 ├── requirements.txt
 ├── .env.example
-├── .gitignore
-├── README.md
-├── .streamlit/
-│   └── config.toml
+├── .gitignore                 # Excludes .env, .venv, data/*.json, secrets.toml
+├── .streamlit/config.toml     # Dark theme & server defaults
 ├── modules/
-│   ├── __init__.py
-│   ├── chat.py
-│   ├── memory.py
-│   ├── task_manager.py
-│   ├── summarizer.py
-│   ├── analytics.py
-│   └── settings.py
+│   ├── chat.py                # 7-mode streaming chat, slash commands, attachments
+│   ├── learning_studio.py     # Java runner, PDF RAG, Quiz, Study Planner, Memory
+│   ├── task_manager.py        # Kanban / List / Due views & TaskRepository
+│   ├── summarizer.py          # Structured summarizer & clipboard/task export
+│   ├── analytics.py           # Real-data Plotly analytics
+│   ├── settings.py            # Provider config, preferences, danger zone
+│   ├── showcase.py            # Recruiter tour & live offline interactive demos
+│   └── memory.py              # ConversationMemory & PreferencesStore
 ├── services/
-│   ├── __init__.py
-│   ├── llm_service.py
-│   └── ai_prompts.py
+│   ├── llm_service.py         # Provider-agnostic LLMService & Demo Mode
+│   ├── agent_tools.py         # 8 agent tools, LearningMemoryStore, Java sandbox
+│   └── ai_prompts.py          # Prompts for 7 modes, quizzes, plans, summaries
 ├── utils/
-│   ├── __init__.py
-│   ├── storage.py
-│   ├── helpers.py
-│   └── validators.py
-├── data/
-│   ├── conversations.json
-│   ├── tasks.json
-│   └── activity.json
-├── assets/
-│   └── styles.css
-└── tests/
-    ├── __init__.py
-    ├── test_storage.py
-    ├── test_tasks.py
-    └── test_validators.py
+│   ├── storage.py             # StorageBackend ABC & atomic JSONStorage
+│   ├── rag_engine.py          # PDF/code chunking & TF-IDF search
+│   ├── validators.py          # Input validation & secret redaction
+│   └── helpers.py             # Timestamps, escaping, activity log, icons
+├── assets/                    # CSS design system & brand SVG/PNG assets
+├── data/                      # Runtime JSON data (gitignored)
+└── tests/                     # 22 pytest unit & security regression tests
 ```
 
-## 7. Installation
+---
+
+## Local Setup & Testing
 
 ```bash
-git clone https://github.com/your-username/Smart-AI-Assistant.git
+git clone https://github.com/<your-username>/Smart-AI-Assistant.git
 cd Smart-AI-Assistant
 python -m venv .venv
 ```
 
 Activate the virtual environment:
-
 - **Windows (PowerShell):** `.\.venv\Scripts\Activate.ps1`
 - **macOS / Linux:** `source .venv/bin/activate`
 
-Install dependencies:
+Install dependencies and configure environment:
 
 ```bash
 pip install -r requirements.txt
+cp .env.example .env   # Add GEMINI_API_KEY (optional — works in Demo Mode without it)
 ```
 
-## 8. Environment Configuration
-
-Copy `.env.example` to `.env` and add your API key:
-
-```env
-AI_PROVIDER=gemini
-GEMINI_API_KEY=your_gemini_api_key_here
-# Optional alternative provider:
-# OPENAI_API_KEY=your_openai_api_key_here
-```
-
-> Never commit `.env` to Git. If no API key is set, the app runs transparently in **Demo Mode** and labels every preview response clearly.
-
-## 9. Running the Application & Tests
-
-Launch the Streamlit app:
+Run the app and test suite:
 
 ```bash
 streamlit run app.py
-```
-
-Run the unit test suite:
-
-```bash
 pytest -v
 ```
 
-## 10. Screenshots
+---
 
-Add screenshots of your running workspace here:
+## Deploying to Streamlit Community Cloud
 
-- `docs/screenshots/chat-home.png` — AI Chat Home (Gold accent)
-- `docs/screenshots/task-manager.png` — Task Manager (Blue accent)
-- `docs/screenshots/text-summarizer.png` — Text Summarizer (Teal accent)
-- `docs/screenshots/analytics.png` — Analytics Dashboard (Orange accent)
-- `docs/screenshots/settings.png` — Settings (Violet accent)
+1. Push this repository to GitHub (`.env` and `data/*.json` are already ignored by `.gitignore`).
+2. Go to [share.streamlit.io](https://share.streamlit.io) → **New app**.
+3. Select your repository, branch `main`, and main file path `app.py`.
+4. Under **Advanced settings → Secrets**, paste (optional — Demo Mode works without keys):
+   ```toml
+   AI_PROVIDER = "gemini"
+   GEMINI_API_KEY = "your_gemini_api_key_here"
+   GEMINI_MODEL = "gemini-3.5-flash-lite"
+   APP_USER_NAME = "Workspace User"
+   APP_USER_ROLE = "Learner & Developer"
+   ```
+5. Click **Deploy** — `packages.txt` automatically installs `default-jdk-headless` for the Java Runner.
 
-## 11. Future Improvements
+---
 
-- Swap `JSONStorage` for SQLite or PostgreSQL using the existing `StorageBackend` interface.
-- Add streaming token responses for Gemini and OpenAI.
-- Support file uploads (PDF/TXT/Markdown) in the Text Summarizer.
-- Export conversations and tasks as CSV or Markdown.
-- Add authentication for multi-user cloud deployments.
+## Interview Talking Points
+
+- **Why Streamlit?** Rapid iteration for Python-heavy AI tooling (streaming, state, Plotly, file uploads) while keeping domain logic cleanly decoupled inside `services/` and `utils/`.
+- **How do you handle LLM failures & secrets?** Normalized `LLMServiceError` with friendly error mapping, `mask_secrets()` redaction, strict key exclusion from JSON/UI, and resilient JSON parsing that handles fences and surrounding prose.
+- **How would you evolve this for production?** Replace `JSONStorage` with Postgres, add user auth, move Java execution into isolated containers, and upgrade TF-IDF to hybrid dense+lexical embeddings.

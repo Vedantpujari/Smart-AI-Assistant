@@ -91,6 +91,13 @@ PAGES: Dict[str, Dict[str, str]] = {
         "accent_border": "rgba(167, 139, 250, 0.35)",
         "description": "Configure AI providers, model selection, learning defaults, and local data management.",
     },
+    "Project Guide": {
+        "key": "showcase",
+        "accent": "#38BDF8",
+        "accent_soft": "rgba(56, 189, 248, 0.14)",
+        "accent_border": "rgba(56, 189, 248, 0.35)",
+        "description": "Recruiter tour: architecture overview, engineering decisions, and live interactive demos (no API key required).",
+    },
 }
 
 PAGE_ORDER: List[str] = [
@@ -100,6 +107,7 @@ PAGE_ORDER: List[str] = [
     "Text Summarizer",
     "Analytics",
     "Settings",
+    "Project Guide",
 ]
 
 # AI Provider definitions

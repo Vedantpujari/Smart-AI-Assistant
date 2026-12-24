@@ -464,7 +464,13 @@ def render_chat_page(prefs_store: PreferencesStore) -> None:
                         st.rerun()
 
             st.markdown("<div style='height:1.15rem;'></div>", unsafe_allow_html=True)
-            st.markdown('<div class="home-section-label">Connected glass workspace</div>', unsafe_allow_html=True)
+            sec_l, sec_r = st.columns([0.66, 0.34], vertical_alignment="center")
+            with sec_l:
+                st.markdown('<div class="home-section-label">Connected glass workspace</div>', unsafe_allow_html=True)
+            with sec_r:
+                if st.button("Recruiter Tour & Live Demos →", key="home_open_showcase", width="stretch"):
+                    st.session_state["pending_nav_page"] = "Project Guide"
+                    st.rerun()
             feature_cards = [
                 ("home_feat_studio", "#818CF8", "Learning Studio & Java", "Real Java sandbox runner, AI debugger, PDF RAG knowledge base, MCQ/viva quizzes, and study planner.", "Open Learning Studio →", "Learning Studio"),
                 ("home_feat_tasks", "#38BDF8", "Kanban Task Manager", "Plan study sprints and coding projects across Kanban, List & Due views with atomic JSON persistence.", "Open Task Manager →", "Task Manager"),

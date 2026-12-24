@@ -113,6 +113,10 @@ def _render_sidebar_footer(prefs: dict[str, object]) -> None:
     with st.sidebar:
         st.markdown('<div class="ref-sidebar-sep"></div>', unsafe_allow_html=True)
 
+        if st.button("Project Guide", key="nav_btn_showcase", type="primary" if active_page == "Project Guide" else "secondary", width="stretch"):
+            st.session_state["nav_page"] = "Project Guide"
+            st.rerun()
+
         if st.button("Settings", key="nav_btn_settings", type="primary" if active_page == "Settings" else "secondary", width="stretch"):
             st.session_state["nav_page"] = "Settings"
             st.rerun()
@@ -156,7 +160,11 @@ def _render_page_header(active_page: str, prefs: dict[str, object]) -> None:
     status_label = f"{provider_label} Live" if is_live else "Demo Mode"
     status_class = "sai-pill sai-pill-accent" if is_live else "sai-pill"
     initials = get_initials(str(prefs["user_name"]))
-    sub_crumb = "Board" if active_page == "Task Manager" else ("Lab" if active_page == "Learning Studio" else "Overview")
+    sub_crumb = (
+        "Board" if active_page == "Task Manager"
+        else ("Lab" if active_page == "Learning Studio"
+              else ("Tour & Demos" if active_page == "Project Guide" else "Overview"))
+    )
 
     st.markdown(
         f"""
@@ -238,6 +246,9 @@ def main() -> None:
     elif active_page == "Settings":
         from modules.settings import render_settings_page
         render_settings_page(prefs_store)
+    elif active_page == "Project Guide":
+        from modules.showcase import render_showcase_page
+        render_showcase_page()
 
     _render_sidebar_footer(prefs)
 
