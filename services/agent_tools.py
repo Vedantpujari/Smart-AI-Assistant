@@ -273,16 +273,19 @@ def list_safe_project_files() -> List[str]:
     excluded = {".venv", ".git", "__pycache__", ".pytest_cache", "node_modules"}
     allowed_suffixes = {".py", ".css", ".md", ".toml", ".txt", ".html"}
     results: List[str] = []
-    for p in sorted(BASE_DIR.rglob("*")):
-        if not p.is_file():
-            continue
-        if any(part in excluded for part in p.parts):
-            continue
-        if p.name.startswith(".env") or p.suffix.lower() not in allowed_suffixes:
-            continue
-        results.append(str(p.relative_to(BASE_DIR)).replace("\\", "/"))
-        if len(results) >= 60:
-            break
+    for root, dirs, files in os.walk(BASE_DIR):
+        # Prune heavy/excluded directories in-place so os.walk never traverses .venv or .git
+        dirs[:] = sorted(d for d in dirs if d not in excluded)
+        root_path = Path(root)
+        for fname in sorted(files):
+            if fname.startswith(".env"):
+                continue
+            p = root_path / fname
+            if p.suffix.lower() not in allowed_suffixes:
+                continue
+            results.append(str(p.relative_to(BASE_DIR)).replace("\\", "/"))
+            if len(results) >= 60:
+                return results
     return results
 
 

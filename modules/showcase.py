@@ -244,6 +244,11 @@ def _render_overview_tab() -> None:
             )
 
 
+@st.cache_data(ttl=60, show_spinner=False)
+def _cached_project_files() -> list[str]:
+    return list_safe_project_files()
+
+
 def _render_architecture_tab() -> None:
     st.markdown(
         """
@@ -291,7 +296,7 @@ def _render_architecture_tab() -> None:
                 st.write(a)
 
     with st.container(border=True):
-        safe_files = list_safe_project_files()
+        safe_files = _cached_project_files()
         st.markdown(f'<div class="sai-card-title">Safe Project File Inspector ({len(safe_files)} files)</div>', unsafe_allow_html=True)
         st.caption("Powered live by `services.agent_tools.list_safe_project_files()` — strictly excludes `.env`, secrets, and `.venv`.")
         with st.expander("View exposed project file list"):

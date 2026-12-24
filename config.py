@@ -183,20 +183,28 @@ class AppSettings:
     default_user_role: str
 
 
+_SECRETS_CACHE: Dict[str, str] | None = None
+
+
 def _get_setting(name: str, default: str = "") -> str:
-    """Read a setting from environment variables, falling back to Streamlit Cloud secrets."""
+    """Read a setting from environment variables, falling back to cached Streamlit secrets."""
+    global _SECRETS_CACHE
     val = os.getenv(name)
     if val is not None and val.strip():
         return val.strip()
-    try:
-        import streamlit as st
+    if _SECRETS_CACHE is None:
+        loaded: Dict[str, str] = {}
+        try:
+            import streamlit as st
 
-        secret_val = st.secrets.get(name)
-        if secret_val is not None:
-            return str(secret_val).strip()
-    except Exception:  # noqa: BLE001 — secrets may be absent outside Streamlit Cloud
-        pass
-    return default
+            for k, v in st.secrets.items():
+                if v is not None:
+                    loaded[str(k)] = str(v).strip()
+        except Exception:  # noqa: BLE001 — secrets may be absent outside Streamlit Cloud
+            pass
+        _SECRETS_CACHE = loaded
+    secret_val = _SECRETS_CACHE.get(name)
+    return secret_val if secret_val else default
 
 
 def get_app_settings() -> AppSettings:
