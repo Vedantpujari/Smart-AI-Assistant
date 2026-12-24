@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import streamlit as st
 
 from config import (
@@ -36,33 +38,39 @@ COGNIX_LOGO_SVG = """
 @st.cache_data(show_spinner=False)
 def _load_css_cached(mtime: float) -> str:
     del mtime
-    return STYLES_PATH.read_text(encoding="utf-8") if STYLES_PATH.exists() else ""
+    if not STYLES_PATH.exists():
+        return ""
+    raw = STYLES_PATH.read_text(encoding="utf-8")
+    # Strip CSS comments and collapse excess whitespace to shrink per-rerun DOM payload
+    compact = re.sub(r"/\*.*?\*/", "", raw, flags=re.DOTALL)
+    compact = re.sub(r"\s*\n\s*", " ", compact)
+    compact = re.sub(r"\s{2,}", " ", compact)
+    return compact.strip()
 
 
-def _inject_styles(active_page: str) -> None:
-    mtime = STYLES_PATH.stat().st_mtime if STYLES_PATH.exists() else 0.0
+@st.cache_data(show_spinner=False)
+def _build_style_tag(mtime: float, active_page: str) -> str:
     css = _load_css_cached(mtime)
     page_meta = PAGES[active_page]
     tm_override = ""
     if active_page == "Task Manager":
-        tm_override = """
-        .stMainBlockContainer div.stButton > button[kind="primary"],
-        .stMainBlockContainer div.stFormSubmitButton > button[kind="primary"] {
-          background: linear-gradient(135deg, #38BDF8 0%, #2563EB 100%) !important;
-          color: #FFFFFF !important;
-          border: 1px solid #38BDF8 !important;
-          border-radius: 8px !important;
-        }
-        """
-    dynamic_vars = f"""
-    :root {{
-      --accent: {page_meta['accent']};
-      --accent-soft: {page_meta['accent_soft']};
-      --accent-border: {page_meta['accent_border']};
-    }}
-    {tm_override}
-    """
-    st.markdown(f"<style>{css}\n{dynamic_vars}</style>", unsafe_allow_html=True)
+        tm_override = (
+            '.stMainBlockContainer div.stButton > button[kind="primary"],'
+            '.stMainBlockContainer div.stFormSubmitButton > button[kind="primary"]{'
+            'background:linear-gradient(135deg,#38BDF8 0%,#2563EB 100%)!important;'
+            'color:#FFFFFF!important;border:1px solid #38BDF8!important;border-radius:8px!important;}'
+        )
+    dynamic_vars = (
+        f":root{{--accent:{page_meta['accent']};"
+        f"--accent-soft:{page_meta['accent_soft']};"
+        f"--accent-border:{page_meta['accent_border']};}}{tm_override}"
+    )
+    return f"<style>{css}{dynamic_vars}</style>"
+
+
+def _inject_styles(active_page: str) -> None:
+    mtime = STYLES_PATH.stat().st_mtime if STYLES_PATH.exists() else 0.0
+    st.markdown(_build_style_tag(mtime, active_page), unsafe_allow_html=True)
 
 
 def _render_sidebar(prefs: dict[str, object]) -> str:

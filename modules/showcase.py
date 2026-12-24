@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import re
-
 import streamlit as st
 
 from config import APP_NAME, APP_TAGLINE, APP_VERSION, ASSISTANT_MODES
 from services.agent_tools import (
     AGENT_TOOLS,
-    _JAVA_BLOCKED_PATTERNS,
+    _JAVA_BLOCKED_COMPILED,
     analyze_code_static,
     list_safe_project_files,
 )
@@ -312,7 +310,7 @@ def _render_live_demos_tab() -> None:
         st.caption("Pick an attack vector or safe program to run the real regex security blocklist and `analyze_code_static()` live.")
         choice = st.selectbox("Sample snippet", list(SAMPLE_JAVA_SNIPPETS.keys()), key="showcase_java_choice")
         snippet = st.text_area("Java code", value=SAMPLE_JAVA_SNIPPETS[choice], height=160, key=f"showcase_java_code_{choice}")
-        matched = [p for p in _JAVA_BLOCKED_PATTERNS if re.search(p, snippet)]
+        matched = [rx.pattern for rx in _JAVA_BLOCKED_COMPILED if rx.search(snippet)]
         c_left, c_right = st.columns(2)
         with c_left:
             if matched:

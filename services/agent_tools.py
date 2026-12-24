@@ -23,7 +23,7 @@ from utils.helpers import generate_id, utc_now_iso
 from utils.rag_engine import KnowledgeBase
 from utils.storage import JSONStorage, StorageBackend
 
-# Static safety blocklist for user/AI-submitted Java snippets
+# Static safety blocklist for user/AI-submitted Java snippets (pre-compiled for speed)
 _JAVA_BLOCKED_PATTERNS = [
     r"\\u[0-9a-fA-F]{4}",
     r"\bRuntime\s*\.\s*getRuntime\b",
@@ -38,6 +38,12 @@ _JAVA_BLOCKED_PATTERNS = [
     r"\bClassLoader\b",
     r"\bjava\s*\.\s*lang\s*\.\s*reflect\b",
 ]
+_JAVA_BLOCKED_COMPILED = [re.compile(p) for p in _JAVA_BLOCKED_PATTERNS]
+_COMMENT_RE = re.compile(r"//.*?$|/\*.*?\*/", flags=re.MULTILINE | re.DOTALL)
+_PUBLIC_CLASS_RE = re.compile(r"\bpublic\s+class\s+([A-Za-z_][A-Za-z0-9_]*)")
+_CLASS_RE = re.compile(r"\bclass\s+([A-Za-z_][A-Za-z0-9_]*)")
+_LOOP_RE = re.compile(r"\b(for|while|do)\b")
+_BRANCH_RE = re.compile(r"\b(else\s+if|if|switch|elif)\b")
 
 
 def _sanitized_java_env() -> Dict[str, str]:
@@ -167,13 +173,13 @@ def run_java_code(code: str, stdin_data: str = "", timeout_sec: int = 10, compil
     if len(source) > 12_000:
         return {"ok": False, "stage": "validate", "stdout": "", "stderr": "Code exceeds 12,000-character limit."}
 
-    for pattern in _JAVA_BLOCKED_PATTERNS:
-        if re.search(pattern, source):
+    for rx in _JAVA_BLOCKED_COMPILED:
+        if rx.search(source):
             return {
                 "ok": False,
                 "stage": "security",
                 "stdout": "",
-                "stderr": f"Blocked unsafe API pattern matching: {pattern}",
+                "stderr": f"Blocked unsafe API pattern matching: {rx.pattern}",
             }
 
     if not shutil.which("javac") or not shutil.which("java"):
@@ -185,10 +191,8 @@ def run_java_code(code: str, stdin_data: str = "", timeout_sec: int = 10, compil
         }
 
     # Strip comments before detecting class name so comment text cannot mislead fallback matching
-    stripped_comments = re.sub(r"//.*?$|/\*.*?\*/", "", source, flags=re.MULTILINE | re.DOTALL)
-    class_match = re.search(r"\bpublic\s+class\s+([A-Za-z_][A-Za-z0-9_]*)", stripped_comments)
-    if not class_match:
-        class_match = re.search(r"\bclass\s+([A-Za-z_][A-Za-z0-9_]*)", stripped_comments)
+    stripped_comments = _COMMENT_RE.sub("", source)
+    class_match = _PUBLIC_CLASS_RE.search(stripped_comments) or _CLASS_RE.search(stripped_comments)
     class_name = class_match.group(1) if class_match else "Main"
 
     with tempfile.TemporaryDirectory(prefix="cognix_java_") as tmp_dir:
@@ -247,8 +251,8 @@ def analyze_code_static(code: str, language: str = "java") -> Dict[str, object]:
     """Perform fast static code analysis returning metrics and heuristic hints."""
     lines = (code or "").splitlines()
     non_empty = [ln for ln in lines if ln.strip()]
-    loops = sum(len(re.findall(r"\b(for|while|do)\b", ln)) for ln in non_empty)
-    branches = sum(len(re.findall(r"\b(else\s+if|if|switch|elif)\b", ln)) for ln in non_empty)
+    loops = sum(len(_LOOP_RE.findall(ln)) for ln in non_empty)
+    branches = sum(len(_BRANCH_RE.findall(ln)) for ln in non_empty)
     hints: List[str] = []
     if len(non_empty) > 80:
         hints.append("Consider splitting long logic into smaller single-purpose methods.")
