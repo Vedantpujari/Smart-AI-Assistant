@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #0C0C0E;
+    overflow: hidden;
+  }
+  .wrap {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0C0C0E;
+    border-radius: 16px;
+  }
+  canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  /* Softly blends top edge into Smart AI Assistant's #0C0C0E canvas */
+  .top-fade {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, #0C0C0E 0%, rgba(12,12,14,0.22) 28%, rgba(12,12,14,0) 62%);
+    pointer-events: none;
+    z-index: 2;
+  }
+</style>
+</head>
+<body>
+  <div class="wrap" id="container">
+    <canvas id="canvas"></canvas>
+    <div class="top-fade"></div>
+  </div>
+  <script>
+    // Exact port of Rising Lines (Originkit) — Mulberry32 seeded PRNG,
+    // additive horizon blob, circular glow blobs, and rising pixel-line trails.
+    const CFG = {
+      particles: 500,
+      color: "#DF44F8",
+      riseSpeed: 25,       // 0-60 -> /100
+      opacity: 100,        // 0-100 -> /100
+      scale: 7,            // 1-20 -> /2
+      showHorizon: true,
+      horizonColor: "#C918F8",
+      horizonOpacity: 85,  // 0-100 -> /100
+    };
+
+    const riseSpeed = CFG.riseSpeed / 100;
+    const opacity = CFG.opacity / 100;
+    const horizonOpacity = CFG.horizonOpacity / 100;
+    const scale = CFG.scale / 2;
+
+    function parseColor(input) {
+      if (!input) return [255, 255, 255];
+      const s = input.trim();
+      if (s.startsWith("#")) {
+        let hex = s.slice(1);
+        if (hex.length === 3) hex = hex.split("").map((c) => c + c).join("");
+        const num = parseInt(hex, 16);
+        return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+      }
+      const m = s.match(/rgba?\(([^)]+)\)/i);
+      if (m) {
+        const parts = m[1].split(",").map((p) => parseFloat(p.trim()));
+        return [parts[0] || 0, parts[1] || 0, parts[2] || 0];
+      }
+      return [255, 255, 255];
+    }
+
+    const container = document.getElementById("container");
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+
+    const cParticle = parseColor(CFG.color);
+    const cHorizon = parseColor(CFG.horizonColor);
+    const worldScale = Math.max(0.1, scale) / 3.5;
+
+    const makeRng = (seed) => {
+      let s = seed >>> 0;
+      return () => {
+        s = (s + 0x6d2b79f5) >>> 0;
+        let t = s;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    };
+    const rng = makeRng(0xc0ffee);
+
+    let w = 0, h = 0, dpr = 1;
+    let particleCount = 0, pX, pY, pVY, pHeight;
+    let blobCount = 0, bX, bY, bVY, bR;
+
+    const sampleCenterX = (width) => ((rng() + rng() + rng()) / 3) * width;
+    const sampleSparkHeight = () => {
+      const tall = rng() < 0.12 ? 70 + rng() * 30 : 20 + Math.pow(rng(), 0.7) * 35;
+      return Math.max(1, Math.floor(tall * worldScale));
+    };
+    const getHorizonY = (height) => height - 1;
+
+    function initParticles() {
+      const area = w * h;
+      const refArea = 800 * 400;
+      const target = Math.max(0, Math.floor((CFG.particles * area) / refArea));
+      particleCount = Math.min(target, 4000);
+      pX = new Float32Array(particleCount);
+      pY = new Float32Array(particleCount);
+      pVY = new Float32Array(particleCount);
+      pHeight = new Float32Array(particleCount);
+
+      const horizonY = getHorizonY(h);
+      for (let i = 0; i < particleCount; i++) {
+        pX[i] = sampleCenterX(w);
+        pY[i] = horizonY - rng() * horizonY * 0.95;
+        pVY[i] = 10 + rng() * 40;
+        pHeight[i] = sampleSparkHeight();
+      }
+
+      const blobTarget = Math.max(0, Math.floor(target * 0.3));
+      blobCount = Math.min(blobTarget, 1200);
+      bX = new Float32Array(blobCount);
+      bY = new Float32Array(blobCount);
+      bVY = new Float32Array(blobCount);
+      bR = new Float32Array(blobCount);
+
+      for (let i = 0; i < blobCount; i++) {
+        bX[i] = sampleCenterX(w);
+        bY[i] = horizonY - rng() * horizonY * 0.95;
+        bVY[i] = 8 + rng() * 28;
+        bR[i] = (1.5 + Math.pow(rng(), 1.8) * 3.5) * worldScale;
+      }
+    }
+
+    // Pre-baked offscreen sprites eliminate ~39,000 gradient GC allocations/sec
+    const blobSprite = document.createElement("canvas");
+    blobSprite.width = 32; blobSprite.height = 32;
+    const bsCtx = blobSprite.getContext("2d");
+    const bsGrad = bsCtx.createRadialGradient(16, 16, 0, 16, 16, 16);
+    bsGrad.addColorStop(0, `rgba(${cParticle[0]},${cParticle[1]},${cParticle[2]},1)`);
+    bsGrad.addColorStop(0.4, `rgba(${cParticle[0]},${cParticle[1]},${cParticle[2]},0.45)`);
+    bsGrad.addColorStop(1, `rgba(${cParticle[0]},${cParticle[1]},${cParticle[2]},0)`);
+    bsCtx.fillStyle = bsGrad;
+    bsCtx.fillRect(0, 0, 32, 32);
+
+    const streakSprite = document.createElement("canvas");
+    streakSprite.width = 1; streakSprite.height = 64;
+    const ssCtx = streakSprite.getContext("2d");
+    const ssGrad = ssCtx.createLinearGradient(0, 0, 0, 64);
+    ssGrad.addColorStop(0, `rgba(${cParticle[0]},${cParticle[1]},${cParticle[2]},0)`);
+    ssGrad.addColorStop(0.7, `rgba(${cParticle[0]},${cParticle[1]},${cParticle[2]},1)`);
+    ssGrad.addColorStop(1, `rgba(${cParticle[0]},${cParticle[1]},${cParticle[2]},1)`);
+    ssCtx.fillStyle = ssGrad;
+    ssCtx.fillRect(0, 0, 1, 64);
+
+    let horizonSprite = null;
+
+    function rebuildHorizon() {
+      horizonSprite = document.createElement("canvas");
+      horizonSprite.width = w;
+      horizonSprite.height = h;
+      const hx = horizonSprite.getContext("2d");
+      const horizonAlpha = Math.max(0, Math.min(1, horizonOpacity));
+      if (CFG.showHorizon && horizonAlpha > 0.001) {
+        const rx = w * 0.5;
+        const ry = 40 * worldScale;
+        hx.save();
+        hx.translate(w / 2, getHorizonY(h));
+        hx.scale(rx / ry, 1);
+        const hGrad = hx.createRadialGradient(0, 0, 0, 0, 0, ry);
+        hGrad.addColorStop(0, `rgba(${cHorizon[0]},${cHorizon[1]},${cHorizon[2]},${horizonAlpha})`);
+        hGrad.addColorStop(0.35, `rgba(${cHorizon[0]},${cHorizon[1]},${cHorizon[2]},${horizonAlpha * 0.65})`);
+        hGrad.addColorStop(0.7, `rgba(${cHorizon[0]},${cHorizon[1]},${cHorizon[2]},${horizonAlpha * 0.2})`);
+        hGrad.addColorStop(1, `rgba(${cHorizon[0]},${cHorizon[1]},${cHorizon[2]},0)`);
+        hx.fillStyle = hGrad;
+        hx.fillRect(-ry - 2, -ry - 2, (ry + 2) * 2, (ry + 2) * 2);
+        hx.restore();
+      }
+    }
+
+    function resize(entry) {
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      const cr = entry && entry.contentRect;
+      const rectW = (cr && cr.width) || container.clientWidth || container.getBoundingClientRect().width;
+      const rectH = (cr && cr.height) || container.clientHeight || container.getBoundingClientRect().height;
+      w = Math.max(1, Math.floor(rectW) || 800);
+      h = Math.max(1, Math.floor(rectH) || 220);
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      canvas.style.width = w + "px";
+      canvas.style.height = h + "px";
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      rebuildHorizon();
+      initParticles();
+    }
+
+    resize();
+    new ResizeObserver((entries) => resize(entries[0])).observe(container);
+
+    function drawFrame(deltaSec) {
+      const dt = Math.max(0.001, Math.min(0.05, deltaSec));
+      const horizonY = getHorizonY(h);
+
+      ctx.globalCompositeOperation = "source-over";
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = "#0C0C0E";
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.globalCompositeOperation = "lighter";
+      if (horizonSprite) ctx.drawImage(horizonSprite, 0, 0);
+
+      const riseSpeedMul = Math.max(0, riseSpeed) * 10;
+      const denom = Math.max(1, horizonY);
+
+      for (let i = 0; i < blobCount; i++) {
+        bY[i] -= bVY[i] * (1.0 + riseSpeedMul) * dt;
+        if (bY[i] < -bR[i] * 2) {
+          bX[i] = sampleCenterX(w);
+          bY[i] = horizonY - rng() * 10;
+          bVY[i] = 8 + rng() * 28;
+          bR[i] = (1.5 + Math.pow(rng(), 1.8) * 3.5) * worldScale;
+        }
+        const t = Math.max(0, Math.min(1, (horizonY - bY[i]) / denom));
+        const fade = t < 0.2 ? t / 0.2 : Math.max(0, 1 - (t - 0.2) / 0.8);
+        const a = Math.min(1, fade * opacity);
+        if (a < 0.01) continue;
+        const r = bR[i];
+        ctx.globalAlpha = a;
+        ctx.drawImage(blobSprite, bX[i] - r, bY[i] - r, r * 2, r * 2);
+        if (r > 2.5) {
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillRect(Math.floor(bX[i]), Math.floor(bY[i]), 1, 1);
+        }
+      }
+
+      for (let i = 0; i < particleCount; i++) {
+        pY[i] -= pVY[i] * (1.0 + riseSpeedMul) * dt;
+        if (pY[i] < -pHeight[i]) {
+          pX[i] = sampleCenterX(w);
+          pY[i] = horizonY - rng() * 10;
+          pVY[i] = 10 + rng() * 40;
+          pHeight[i] = sampleSparkHeight();
+        }
+        const t = Math.max(0, Math.min(1, (horizonY - pY[i]) / denom));
+        const fade = t < 0.2 ? t / 0.2 : Math.max(0, 1 - (t - 0.2) / 0.8);
+        const a = Math.min(1, fade * opacity);
+        if (a < 0.01) continue;
+        ctx.globalAlpha = a;
+        ctx.drawImage(streakSprite, Math.floor(pX[i]), Math.floor(pY[i]), 1, pHeight[i]);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    let lastT = performance.now();
+    let active = !document.hidden;
+    function loop(t) {
+      if (!active) return;
+      drawFrame((t - lastT) / 1000);
+      lastT = t;
+      requestAnimationFrame(loop);
+    }
+    document.addEventListener("visibilitychange", () => {
+      active = !document.hidden;
+      if (active) { lastT = performance.now(); requestAnimationFrame(loop); }
+    });
+    if (active) requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

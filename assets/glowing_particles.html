@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #0C0C0E;
+    overflow: hidden;
+  }
+  #mount {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 50%, rgba(207, 230, 255, 0.08) 0%, rgba(12, 12, 14, 0) 60%);
+  }
+  canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .fallback {
+    display: flex;
+    position: absolute;
+    inset: 0;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+  .fallback-orb {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    background: radial-gradient(circle, #FFFFFF 0%, rgba(207, 230, 255, 0.72) 34%, rgba(207, 230, 255, 0) 72%);
+    animation: breathe 1.8s ease-in-out infinite;
+  }
+  .ready .fallback { opacity: 0; }
+  @keyframes breathe {
+    0%, 100% { transform: scale(0.9); opacity: 0.78; }
+    50% { transform: scale(1.12); opacity: 1; }
+  }
+</style>
+</head>
+<body>
+  <div id="mount" role="img" aria-label="Glowing particle burst">
+    <div class="fallback" id="fb"><div class="fallback-orb"></div></div>
+  </div>
+  <script type="module">
+    let THREE;
+    try {
+      THREE = await import("https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js");
+    } catch (e) {
+      document.getElementById("fb").style.display = "flex";
+      throw e;
+    }
+
+    const PERSPECTIVE = 0.15;
+    const REACH = 2.7;
+
+    // Tuned for a compact 64x64 Thinking sphere: 4x faster GPU startup & frames
+    const CFG = {
+      color: "#CFE6FF",
+      hot: "#FFFFFF",
+      density: 7,
+      streak: 5,
+      speed: 20,
+      size: 5,
+      bloom: 8,
+      rim: 20,
+      haze: 18,
+      spin: 20,
+      direction: "right",
+      sizePercent: 108,
+    };
+
+    function clamp(v, lo, hi, fallback) {
+      const n = typeof v === "number" && isFinite(v) ? v : fallback;
+      return Math.max(lo, Math.min(hi, n));
+    }
+
+    function settingsFor(cfg) {
+      const density = clamp(cfg.density, 1, 20, 14);
+      const streak = clamp(cfg.streak, 1, 20, 8);
+      return {
+        rays: Math.round(50 + density * density * 7),
+        perRay: Math.round(1 + streak * 1.7),
+        speed: clamp(cfg.speed, 0, 20, 18) * 0.05,
+        size: 1.2 + clamp(cfg.size, 1, 20, 4) * 1.4,
+        bloom: clamp(cfg.bloom, 0, 20, 10) * 0.075,
+        rim: clamp(cfg.rim, 0, 20, 20) / 20,
+        haze: clamp(cfg.haze, 0, 20, 16) * 0.075,
+        spin: clamp(cfg.spin, 0, 20, 18) * 0.05,
+        heading: cfg.direction === "left" ? -1 : 1,
+      };
+    }
+
+    function buildCloud(rays, perRay) {
+      const count = rays * perRay;
+      const dir = new Float32Array(count * 3);
+      const offset = new Float32Array(count);
+      const seed = new Float32Array(count);
+      const golden = Math.PI * (3 - Math.sqrt(5));
+      let i = 0;
+
+      for (let r = 0; r < rays; r++) {
+        const y = 1 - (r / Math.max(1, rays - 1)) * 2;
+        const ring = Math.sqrt(Math.max(0, 1 - y * y));
+        const theta = golden * r;
+        let dx = Math.cos(theta) * ring + (Math.random() - 0.5) * 0.1;
+        let dy = y + (Math.random() - 0.5) * 0.1;
+        let dz = Math.sin(theta) * ring + (Math.random() - 0.5) * 0.1;
+        const len = Math.hypot(dx, dy, dz) || 1;
+        dx /= len; dy /= len; dz /= len;
+
+        const rayLife = 0.6 + Math.random() * 0.4;
+        const phase = Math.random();
+
+        for (let p = 0; p < perRay; p++) {
+          dir[i * 3] = dx;
+          dir[i * 3 + 1] = dy;
+          dir[i * 3 + 2] = dz;
+          offset[i] = phase + (p / perRay) * 0.2;
+          seed[i] = rayLife;
+          i++;
+        }
+      }
+
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(dir, 3));
+      geometry.setAttribute("aOffset", new THREE.BufferAttribute(offset, 1));
+      geometry.setAttribute("aSeed", new THREE.BufferAttribute(seed, 1));
+      return geometry;
+    }
+
+    const PARTICLE_VERTEX = `
+      attribute float aOffset;
+      attribute float aSeed;
+      uniform float uTime;
+      uniform float uSpeed;
+      uniform float uRadius;
+      uniform float uSize;
+      uniform float uRim;
+      uniform float uPixelRatio;
+      varying float vLife;
+      varying float vBright;
+      void main() {
+        float t = fract(aOffset + uTime * uSpeed * (0.65 + aSeed * 0.7));
+        float life = mix(aSeed, 1.0, uRim);
+        float r = uRadius * life * (1.0 - pow(1.0 - t, 3.0));
+        vec4 mv = modelViewMatrix * vec4(position * r, 1.0);
+        gl_Position = projectionMatrix * mv;
+        float shrink = 1.0 - t * 0.45;
+        gl_PointSize = uSize * shrink * uPixelRatio * (10.0 / max(0.001, -mv.z));
+        float birth = smoothstep(0.0, 0.05, t);
+        float death = 1.0 - smoothstep(0.82, 1.0, t);
+        float flick = 0.5 + 0.5 * sin(uTime * 9.0 + aSeed * 43.0 + aOffset * 61.0);
+        vBright = birth * death * flick;
+        vLife = t;
+      }
+    `;
+
+    const PARTICLE_FRAGMENT = `
+      uniform vec3 uColor;
+      uniform vec3 uHot;
+      varying float vLife;
+      varying float vBright;
+      void main() {
+        float d = length(gl_PointCoord - 0.5) * 2.0;
+        if (d > 1.0) discard;
+        float fall = 1.0 - d;
+        float shape = pow(fall, 5.0) + pow(fall, 1.6) * 0.3;
+        vec3 col = mix(uHot, uColor, smoothstep(0.0, 0.55, vLife));
+        float a = shape * vBright;
+        gl_FragColor = vec4(col * a, a);
+      }
+    `;
+
+    const HAZE_VERTEX = `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `;
+
+    const HAZE_FRAGMENT = `
+      uniform vec3 uColor;
+      uniform float uHaze;
+      varying vec2 vUv;
+      void main() {
+        float d = length(vUv - 0.5) * 2.0;
+        if (d > 1.0) discard;
+        float haze = pow(1.0 - d, 1.5);
+        float a = clamp(haze * uHaze, 0.0, 1.0);
+        gl_FragColor = vec4(uColor * a, a);
+      }
+    `;
+
+    const QUAD_VERTEX = `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = vec4(position.xy, 0.0, 1.0);
+      }
+    `;
+
+    const BLUR_FRAGMENT = `
+      uniform sampler2D tDiffuse;
+      uniform vec2 uStep;
+      varying vec2 vUv;
+      void main() {
+        vec4 sum = texture2D(tDiffuse, vUv) * 0.227027;
+        sum += texture2D(tDiffuse, vUv + uStep * 1.3846) * 0.3162162;
+        sum += texture2D(tDiffuse, vUv - uStep * 1.3846) * 0.3162162;
+        sum += texture2D(tDiffuse, vUv + uStep * 3.2307) * 0.0702702;
+        sum += texture2D(tDiffuse, vUv - uStep * 3.2307) * 0.0702702;
+        gl_FragColor = sum;
+      }
+    `;
+
+    const COMPOSITE_FRAGMENT = `
+      uniform sampler2D tBase;
+      uniform sampler2D tNear;
+      uniform sampler2D tWide;
+      uniform float uBloom;
+      varying vec2 vUv;
+      void main() {
+        vec4 base = texture2D(tBase, vUv);
+        vec4 glow = texture2D(tNear, vUv) * 0.85 + texture2D(tWide, vUv) * 1.15;
+        vec4 col = base + glow * uBloom;
+        gl_FragColor = vec4(col.rgb, clamp(col.a, 0.0, 1.0));
+      }
+    `;
+
+    const container = document.getElementById("mount");
+    try {
+      const S = settingsFor(CFG);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, premultipliedAlpha: true });
+      renderer.setPixelRatio(dpr);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.setClearColor(0x000000, 0);
+      container.appendChild(renderer.domElement);
+      container.classList.add("ready");
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 2000);
+      const group = new THREE.Group();
+
+      const material = new THREE.ShaderMaterial({
+        vertexShader: PARTICLE_VERTEX,
+        fragmentShader: PARTICLE_FRAGMENT,
+        uniforms: {
+          uTime: { value: 0 },
+          uSpeed: { value: S.speed },
+          uRadius: { value: REACH },
+          uSize: { value: S.size },
+          uRim: { value: S.rim },
+          uPixelRatio: { value: dpr },
+          uColor: { value: new THREE.Color(CFG.color) },
+          uHot: { value: new THREE.Color(CFG.hot) },
+        },
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        depthTest: false,
+      });
+
+      const geometry = buildCloud(S.rays, S.perRay);
+      const points = new THREE.Points(geometry, material);
+      points.frustumCulled = false;
+      group.add(points);
+
+      const hazeMaterial = new THREE.ShaderMaterial({
+        uniforms: {
+          uColor: { value: new THREE.Color(CFG.color) },
+          uHaze: { value: S.haze },
+        },
+        vertexShader: HAZE_VERTEX,
+        fragmentShader: HAZE_FRAGMENT,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        depthTest: false,
+      });
+      const haze = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), hazeMaterial);
+      haze.scale.setScalar(REACH * 2.6);
+
+      scene.add(haze);
+      scene.add(group);
+
+      const quadScene = new THREE.Scene();
+      const quadCamera = new THREE.Camera();
+      const blurMaterial = new THREE.ShaderMaterial({
+        vertexShader: QUAD_VERTEX,
+        fragmentShader: BLUR_FRAGMENT,
+        uniforms: { tDiffuse: { value: null }, uStep: { value: new THREE.Vector2() } },
+        depthTest: false,
+        depthWrite: false,
+      });
+      const compositeMaterial = new THREE.ShaderMaterial({
+        vertexShader: QUAD_VERTEX,
+        fragmentShader: COMPOSITE_FRAGMENT,
+        uniforms: {
+          tBase: { value: null },
+          tNear: { value: null },
+          tWide: { value: null },
+          uBloom: { value: S.bloom },
+        },
+        depthTest: false,
+        depthWrite: false,
+        transparent: true,
+        blending: THREE.CustomBlending,
+        blendSrc: THREE.OneFactor,
+        blendDst: THREE.OneMinusSrcAlphaFactor,
+      });
+      const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), blurMaterial);
+      quad.frustumCulled = false;
+      quadScene.add(quad);
+
+      let rtBase = null, rtHalfA = null, rtHalfB = null, rtQuarterA = null, rtQuarterB = null;
+
+      function disposeTargets() {
+        for (const rt of [rtBase, rtHalfA, rtHalfB, rtQuarterA, rtQuarterB]) rt?.dispose();
+      }
+
+      function makeTargets(w, h) {
+        disposeTargets();
+        const type = renderer.capabilities.isWebGL2 ? THREE.HalfFloatType : THREE.UnsignedByteType;
+        const opts = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat, type, depthBuffer: false, stencilBuffer: false };
+        const half = (n) => Math.max(1, Math.floor(n / 2));
+        const quarter = (n) => Math.max(1, Math.floor(n / 4));
+        rtBase = new THREE.WebGLRenderTarget(w, h, opts);
+        rtHalfA = new THREE.WebGLRenderTarget(half(w), half(h), opts);
+        rtHalfB = new THREE.WebGLRenderTarget(half(w), half(h), opts);
+        rtQuarterA = new THREE.WebGLRenderTarget(quarter(w), quarter(h), opts);
+        rtQuarterB = new THREE.WebGLRenderTarget(quarter(w), quarter(h), opts);
+      }
+
+      function blurPass(source, target, dx, dy) {
+        blurMaterial.uniforms.tDiffuse.value = source;
+        blurMaterial.uniforms.uStep.value.set(dx / target.width, dy / target.height);
+        quad.material = blurMaterial;
+        renderer.setRenderTarget(target);
+        renderer.clear();
+        renderer.render(quadScene, quadCamera);
+      }
+
+      function resize() {
+        const w = Math.max(1, container.clientWidth);
+        const h = Math.max(1, container.clientHeight);
+        renderer.setSize(w, h, false);
+        makeTargets(Math.max(1, Math.floor(w * dpr)), Math.max(1, Math.floor(h * dpr)));
+        const aspect = w / h;
+        const distance = 1 / PERSPECTIVE;
+        const span = 7.4 * (100 / clamp(CFG.sizePercent, 20, 200, 95));
+        const visibleHeight = aspect < 1 ? span / aspect : span;
+        camera.aspect = aspect;
+        camera.position.set(0, 0, distance);
+        camera.lookAt(0, 0, 0);
+        camera.fov = 2 * Math.atan(visibleHeight / 2 / distance) * (180 / Math.PI);
+        camera.near = Math.max(0.1, distance - 20);
+        camera.far = distance + 20;
+        camera.updateProjectionMatrix();
+      }
+
+      new ResizeObserver(resize).observe(container);
+      resize();
+
+      let time = 0, spinAngle = 0, lastT = performance.now();
+      function step() {
+        requestAnimationFrame(step);
+        const now = performance.now();
+        let dt = (now - lastT) / 1000;
+        lastT = now;
+        if (!isFinite(dt) || dt < 0) dt = 0;
+        if (dt > 0.05) dt = 0.05;
+
+        time += dt;
+        spinAngle += S.spin * S.heading * dt;
+        material.uniforms.uTime.value = time;
+        group.rotation.y = spinAngle;
+        group.rotation.x = Math.sin(spinAngle * 0.6) * 0.35;
+
+        if (!rtBase) return;
+        renderer.setRenderTarget(rtBase);
+        renderer.clear();
+        renderer.render(scene, camera);
+
+        blurPass(rtBase.texture, rtHalfA, 1, 0);
+        blurPass(rtHalfA.texture, rtHalfB, 0, 1);
+        blurPass(rtHalfB.texture, rtQuarterA, 1, 0);
+        blurPass(rtQuarterA.texture, rtQuarterB, 0, 1);
+
+        const c = compositeMaterial.uniforms;
+        c.tBase.value = rtBase.texture;
+        c.tNear.value = rtHalfB.texture;
+        c.tWide.value = rtQuarterB.texture;
+        quad.material = compositeMaterial;
+        renderer.setRenderTarget(null);
+        renderer.clear();
+        renderer.render(quadScene, quadCamera);
+      }
+      step();
+    } catch (err) {
+      document.getElementById("fb").style.display = "flex";
+    }
+  </script>
+</body>
+</html>
